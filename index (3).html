@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Q-Resto — Gestion Restaurant & Menu QR</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; }
+    .hidden { display: none !important; }
+    header { background: #0f172a; color: #fff; padding: 12px 16px; }
+    main { max-width: 1200px; margin: 24px auto; padding: 0 16px; }
+    @media print { .no-print { display: none !important; } body { background: #fff !important; } }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <header class="bg-[#0f172a] text-white sticky top-0 z-30 shadow-md no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-[#f97316] flex items-center justify-center font-black text-xl text-white shadow">Q</div>
+        <div>
+          <div class="font-extrabold text-lg leading-tight tracking-tight">Q-Resto</div>
+          <div class="text-xs text-slate-300 flex items-center gap-2">
+            <span id="dbStatusDot" class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="dbStatusText">Initialisation...</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+        <button data-tab="dashboard" class="nav-btn px-3 py-2 rounded-lg bg-[#f97316] text-white">Tableau de bord</button>
+        <button data-tab="orders" class="nav-btn px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-200">Commandes</button>
+        <button data-tab="menu" class="nav-btn px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-200">Menu Digital</button>
+        <button data-tab="qr" class="nav-btn px-3 py-2 rounded-lg hover:bg-slate-800 text-slate-200">Codes QR Tables</button>
+        <button data-tab="client" class="nav-btn px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-orange-300 border border-orange-500/40">Vue Client (Test)</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1">
+    <div id="errBanner" class="hidden mb-4 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold"></div>
+
+    <section id="tab-dashboard" class="tab-panel space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-400">Commandes reçues</div>
+          <div id="statRecues" class="text-3xl font-black text-[#f97316] mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-400">En préparation</div>
+          <div id="statPrep" class="text-3xl font-black text-[#0f172a] mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-400">Terminées</div>
+          <div id="statDone" class="text-3xl font-black text-emerald-600 mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-400">Chiffre d'affaires</div>
+          <div id="statCA" class="text-3xl font-black text-[#0f172a] mt-1">0 FCFA</div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-extrabold text-[#0f172a]">Prêt pour le service en salle</h2>
+          <p class="text-sm text-slate-600 mt-1">Les clients scannent le QR code de leur table, choisissent leurs plats sans télécharger d'application et envoient leur commande en direct.</p>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="switchTab('qr')" class="px-4 py-2.5 rounded-xl bg-[#0f172a] text-white text-sm font-bold hover:bg-slate-800">Générer un QR</button>
+          <button onclick="switchTab('client')" class="px-4 py-2.5 rounded-xl bg-[#f97316] text-white text-sm font-bold hover:bg-[#ea580c]">Simuler un client</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-orders" class="tab-panel hidden space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-extrabold text-[#0f172a]">Suivi des commandes</h2>
+        <button onclick="refreshAll()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold hover:bg-slate-100">Actualiser</button>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="bg-white rounded-2xl p-4 border border-orange-200 shadow-sm">
+          <h3 class="font-extrabold text-orange-600 mb-3 flex items-center justify-between">
+            <span>Commandes reçues</span>
+            <span id="badgeRecues" class="px-2 py-0.5 text-xs rounded-full bg-orange-100">0</span>
+          </h3>
+          <div id="colRecues" class="space-y-3"></div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <h3 class="font-extrabold text-[#0f172a] mb-3 flex items-center justify-between">
+            <span>En préparation</span>
+            <span id="badgePrep" class="px-2 py-0.5 text-xs rounded-full bg-slate-100">0</span>
+          </h3>
+          <div id="colPrep" class="space-y-3"></div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-emerald-200 shadow-sm">
+          <h3 class="font-extrabold text-emerald-700 mb-3 flex items-center justify-between">
+            <span>Commandes terminées</span>
+            <span id="badgeDone" class="px-2 py-0.5 text-xs rounded-full bg-emerald-100">0</span>
+          </h3>
+          <div id="colDone" class="space-y-3"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-menu" class="tab-panel hidden space-y-6">
+      <form id="menuForm" class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <input id="platNom" type="text" required placeholder="Nom du plat (ex. Poulet DG)" class="border border-slate-300 rounded-xl px-3 py-2 text-sm" />
+        <select id="platCat" class="border border-slate-300 rounded-xl px-3 py-2 text-sm">
+          <option value="Plats">Plats</option>
+          <option value="Entrées">Entrées</option>
+          <option value="Boissons">Boissons</option>
+          <option value="Desserts">Desserts</option>
+        </select>
+        <input id="platPrix" type="number" required min="100" step="50" placeholder="Prix (FCFA)" class="border border-slate-300 rounded-xl px-3 py-2 text-sm" />
+        <button type="submit" class="bg-[#f97316] hover:bg-[#ea580c] text-white font-bold rounded-xl px-4 py-2 text-sm">Ajouter au menu</button>
+      </form>
+      <div id="menuList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <section id="tab-qr" class="tab-panel hidden space-y-6">
+      <form id="tableForm" class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-wrap gap-3 items-center no-print">
+        <input id="tableNomInput" type="text" required placeholder="Nom de la table (ex. Table 5, VIP 1)" class="border border-slate-300 rounded-xl px-3 py-2 text-sm flex-1 min-w-[200px]" />
+        <button type="submit" class="bg-[#0f172a] hover:bg-slate-800 text-white font-bold rounded-xl px-4 py-2 text-sm">Ajouter & Générer QR</button>
+        <button type="button" onclick="window.print()" class="bg-orange-50 text-[#ea580c] border border-orange-300 font-bold rounded-xl px-4 py-2 text-sm">Imprimer les chevalets</button>
+      </form>
+      <div id="qrGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+    </section>
+
+    <section id="tab-client" class="tab-panel hidden space-y-6">
+      <div class="bg-[#0f172a] text-white rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <span class="text-xs uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#f97316] font-bold">Menu Web Sans Téléchargement</span>
+          <h2 class="text-xl font-extrabold mt-2">Commander — <span id="clientTableLabel">Table 1</span></h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="text-xs text-slate-300">Table :</label>
+          <select id="clientTableSelect" onchange="setClientTable(this.value)" class="bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-sm text-white"></select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div id="clientMenuGrid" class="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4"></div>
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm h-fit space-y-4">
+          <h3 class="font-extrabold text-lg text-[#0f172a]">Votre panier</h3>
+          <div id="cartItems" class="space-y-2 text-sm"></div>
+          <div class="border-t pt-3 flex items-center justify-between font-extrabold text-base">
+            <span>Total</span>
+            <span id="cartTotal" class="text-[#f97316]">0 FCFA</span>
+          </div>
+          <button onclick="submitClientOrder()" class="w-full py-3 rounded-xl bg-[#f97316] hover:bg-[#ea580c] text-white font-extrabold text-sm">Envoyer la commande</button>
+          <p id="orderFeedback" class="text-xs text-emerald-700 font-semibold hidden"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const SUPABASE_URL = 'https://ipdncwaktqpeogyjvcpa.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_M0gnr8yJgAc8zI9uPYCFoQ_ATg9zMMS';
+
+    let sb = null;
+    try {
+      if (window.supabase && typeof window.supabase.createClient === 'function') {
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      }
+    } catch (err) {
+      const banner = document.getElementById('errBanner');
+      banner.textContent = 'Info Supabase : ' + (err && err.message ? err.message : err) + ' — mode local actif.';
+      banner.classList.remove('hidden');
+    }
+
+    let useCloud = false;
+    let menuItems = [];
+    let orders = [];
+    let tables = ['Table 1', 'Table 2', 'Terrasse 1'];
+    let cart = {};
+    let currentClientTable = 'Table 1';
+
+    const DEFAULT_MENU = [
+      { id: 'm1', nom: 'Attiéké Poisson Braisé', categorie: 'Plats', prix: 3500, disponible: true },
+      { id: 'm2', nom: 'Garba Spécial', categorie: 'Plats', prix: 1500, disponible: true },
+      { id: 'm3', nom: 'Alloco Poulet', categorie: 'Plats', prix: 2500, disponible: true },
+      { id: 'm4', nom: 'Jus de Bissap', categorie: 'Boissons', prix: 1000, disponible: true },
+      { id: 'm5', nom: 'Dèguè Frais', categorie: 'Desserts', prix: 1500, disponible: true }
+    ];
+
+    const fmt = (n) => Number(n || 0).toLocaleString('fr-FR') + ' FCFA';
+
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-panel').forEach(el => el.classList.add('hidden'));
+      document.getElementById('tab-' + tab).classList.remove('hidden');
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.classList.toggle('bg-[#f97316]', active && tab !== 'client');
+        btn.classList.toggle('text-white', active && tab !== 'client');
+      });
+      if (tab === 'qr') renderQR();
+    }
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    function saveLocal() {
+      localStorage.setItem('qresto_menu', JSON.stringify(menuItems));
+      localStorage.setItem('qresto_orders', JSON.stringify(orders));
+      localStorage.setItem('qresto_tables', JSON.stringify(tables));
+    }
+
+    function loadLocal() {
+      menuItems = JSON.parse(localStorage.getItem('qresto_menu') || 'null') || DEFAULT_MENU;
+      orders = JSON.parse(localStorage.getItem('qresto_orders') || '[]');
+      tables = JSON.parse(localStorage.getItem('qresto_tables') || 'null') || ['Table 1', 'Table 2', 'Terrasse 1'];
+    }
+
+    async function refreshAll() {
+      if (!sb) {
+        useCloud = false;
+        loadLocal();
+        document.getElementById('dbStatusDot').className = 'inline-block w-2 h-2 rounded-full bg-amber-400';
+        document.getElementById('dbStatusText').textContent = 'Mode local';
+        renderAll();
+        return;
+      }
+      try {
+        const [mRes, oRes, tRes] = await Promise.all([
+          sb.from('menu').select('*').order('created_at', { ascending: true }),
+          sb.from('commandes').select('*').order('created_at', { ascending: false }),
+          sb.from('tables_qr').select('*').order('created_at', { ascending: true })
+        ]);
+        if (mRes.error || oRes.error || tRes.error) throw new Error('Tables non prêtes');
+        useCloud = true;
+        menuItems = mRes.data.length ? mRes.data : DEFAULT_MENU;
+        orders = oRes.data;
+        tables = tRes.data.length ? tRes.data.map(t => t.nom) : ['Table 1'];
+        document.getElementById('dbStatusDot').className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
+        document.getElementById('dbStatusText').textContent = 'Supabase connecté (Temps réel)';
+      } catch (e) {
+        useCloud = false;
+        loadLocal();
+        document.getElementById('dbStatusDot').className = 'inline-block w-2 h-2 rounded-full bg-amber-400';
+        document.getElementById('dbStatusText').textContent = 'Mode local (vérifiez le SQL Supabase)';
+      }
+      renderAll();
+    }
+
+    function renderAll() {
+      renderStats();
+      renderOrders();
+      renderMenu();
+      renderTableSelect();
+      renderClientMenu();
+      renderCart();
+    }
+
+    function renderStats() {
+      const recues = orders.filter(o => o.statut === 'recue').length;
+      const prep = orders.filter(o => o.statut === 'en_preparation').length;
+      const done = orders.filter(o => o.statut === 'terminee').length;
+      const ca = orders.filter(o => o.statut === 'terminee').reduce((s, o) => s + Number(o.total || 0), 0);
+      document.getElementById('statRecues').textContent = recues;
+      document.getElementById('statPrep').textContent = prep;
+      document.getElementById('statDone').textContent = done;
+      document.getElementById('statCA').textContent = fmt(ca);
+      document.getElementById('badgeRecues').textContent = recues;
+      document.getElementById('badgePrep').textContent = prep;
+      document.getElementById('badgeDone').textContent = done;
+    }
+
+    function orderCard(o) {
+      const items = Array.isArray(o.articles) ? o.articles : [];
+      const listHtml = items.map(i => `<div class="flex justify-between text-xs text-slate-700"><span>${i.qty}x ${i.nom}</span><span>${fmt(i.prix * i.qty)}</span></div>`).join('');
+      let actionBtn = '';
+      if (o.statut === 'recue') {
+        actionBtn = `<button onclick="setOrderStatus('${o.id}', 'en_preparation')" class="mt-3 w-full py-1.5 rounded-lg bg-[#0f172a] text-white text-xs font-bold">Passer en préparation</button>`;
+      } else if (o.statut === 'en_preparation') {
+        actionBtn = `<button onclick="setOrderStatus('${o.id}', 'terminee')" class="mt-3 w-full py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">Marquer comme terminée</button>`;
+      }
+      return `<div class="border border-slate-200 rounded-xl p-3 bg-slate-50"><div class="flex items-center justify-between font-bold text-sm"><span>${o.table_nom}</span><span class="text-[#f97316]">${fmt(o.total)}</span></div><div class="mt-2 space-y-1">${listHtml}</div>${actionBtn}</div>`;
+    }
+
+    function renderOrders() {
+      const r = orders.filter(o => o.statut === 'recue');
+      const p = orders.filter(o => o.statut === 'en_preparation');
+      const d = orders.filter(o => o.statut === 'terminee');
+      document.getElementById('colRecues').innerHTML = r.map(orderCard).join('') || '<p class="text-xs text-slate-400">Aucune commande</p>';
+      document.getElementById('colPrep').innerHTML = p.map(orderCard).join('') || '<p class="text-xs text-slate-400">Aucune commande</p>';
+      document.getElementById('colDone').innerHTML = d.map(orderCard).join('') || '<p class="text-xs text-slate-400">Aucune commande</p>';
+    }
+
+    async function setOrderStatus(id, statut) {
+      if (useCloud) {
+        await sb.from('commandes').update({ statut }).eq('id', id);
+        await refreshAll();
+      } else {
+        orders = orders.map(o => o.id === id ? { ...o, statut } : o);
+        saveLocal();
+        renderAll();
+      }
+    }
+
+    document.getElementById('menuForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nom = document.getElementById('platNom').value.trim();
+      const categorie = document.getElementById('platCat').value;
+      const prix = parseInt(document.getElementById('platPrix').value, 10);
+      if (!nom || !prix) return;
+      if (useCloud) {
+        await sb.from('menu').insert([{ nom, categorie, prix, disponible: true }]);
+        await refreshAll();
+      } else {
+        menuItems.push({ id: 'm_' + Date.now(), nom, categorie, prix, disponible: true });
+        saveLocal();
+        renderAll();
+      }
+      e.target.reset();
+    });
+
+    function renderMenu() {
+      document.getElementById('menuList').innerHTML = menuItems.map(m => `
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col justify-between gap-3">
+          <div>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${m.categorie}</span>
+            <h4 class="font-extrabold text-base mt-1.5">${m.nom}</h4>
+            <div class="text-[#f97316] font-bold text-sm">${fmt(m.prix)}</div>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="toggleDispo('${m.id}', ${!m.disponible})" class="flex-1 py-1.5 rounded-lg text-xs font-bold ${m.disponible ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">${m.disponible ? 'Disponible' : 'Épuisé'}</button>
+            <button onclick="deletePlat('${m.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-rose-100 text-slate-700">Suppr.</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function toggleDispo(id, disponible) {
+      if (useCloud) { await sb.from('menu').update({ disponible }).eq('id', id); await refreshAll(); }
+      else { menuItems = menuItems.map(m => m.id === id ? { ...m, disponible } : m); saveLocal(); renderAll(); }
+    }
+
+    async function deletePlat(id) {
+      if (useCloud) { await sb.from('menu').delete().eq('id', id); await refreshAll(); }
+      else { menuItems = menuItems.filter(m => m.id !== id); saveLocal(); renderAll(); }
+    }
+
+    document.getElementById('tableForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nom = document.getElementById('tableNomInput').value.trim();
+      if (!nom) return;
+      if (!tables.includes(nom)) {
+        if (useCloud) { await sb.from('tables_qr').insert([{ nom }]); await refreshAll(); }
+        else { tables.push(nom); saveLocal(); renderTableSelect(); }
+      }
+      currentClientTable = nom;
+      renderQR();
+      e.target.reset();
+    });
+
+    function renderQR() {
+      const grid = document.getElementById('qrGrid');
+      grid.innerHTML = '';
+      const baseUrl = window.location.href.split('#')[0].split('?')[0];
+      tables.forEach((t, idx) => {
+        const url = `${baseUrl}?table=${encodeURIComponent(t)}#client`;
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col items-center text-center gap-3';
+        card.innerHTML = `<div class="text-xs font-extrabold uppercase tracking-wider text-[#f97316]">Scannez pour commander</div><div class="text-lg font-black text-[#0f172a]">${t}</div><div id="qr-box-${idx}" class="p-2 bg-white rounded-xl border border-slate-100"></div><button class="no-print w-full py-2 rounded-xl bg-[#0f172a] text-white text-xs font-bold hover:bg-slate-800">Simuler vue client</button>`;
+        card.querySelector('button').addEventListener('click', () => openClientForTable(t));
+        grid.appendChild(card);
+        if (window.QRCode) new QRCode(document.getElementById(`qr-box-${idx}`), { text: url, width: 132, height: 132 });
+      });
+    }
+
+    function openClientForTable(tableName) {
+      currentClientTable = tableName;
+      document.getElementById('clientTableSelect').value = tableName;
+      document.getElementById('clientTableLabel').textContent = tableName;
+      switchTab('client');
+    }
+
+    function renderTableSelect() {
+      const sel = document.getElementById('clientTableSelect');
+      sel.innerHTML = tables.map(t => `<option value="${t}">${t}</option>`).join('');
+      if (!tables.includes(currentClientTable)) currentClientTable = tables[0] || 'Table 1';
+      sel.value = currentClientTable;
+      document.getElementById('clientTableLabel').textContent = currentClientTable;
+    }
+
+    function setClientTable(t) { currentClientTable = t; document.getElementById('clientTableLabel').textContent = t; }
+
+    function renderClientMenu() {
+      const avail = menuItems.filter(m => m.disponible);
+      document.getElementById('clientMenuGrid').innerHTML = avail.map(m => `
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex items-center justify-between gap-3">
+          <div>
+            <div class="text-[11px] text-slate-400 font-bold">${m.categorie}</div>
+            <div class="font-bold text-sm text-[#0f172a]">${m.nom}</div>
+            <div class="text-xs font-extrabold text-[#f97316] mt-0.5">${fmt(m.prix)}</div>
+          </div>
+          <button onclick="addToCart('${m.id}')" class="px-3 py-2 rounded-xl bg-[#0f172a] hover:bg-[#f97316] text-white text-xs font-bold transition">+ Ajouter</button>
+        </div>
+      `).join('');
+    }
+
+    function addToCart(id) {
+      const item = menuItems.find(m => String(m.id) === String(id));
+      if (!item) return;
+      if (!cart[id]) cart[id] = { id: item.id, nom: item.nom, prix: item.prix, qty: 0 };
+      cart[id].qty += 1;
+      renderCart();
+    }
+
+    function renderCart() {
+      const entries = Object.values(cart);
+      const el = document.getElementById('cartItems');
+      if (!entries.length) { el.innerHTML = '<p class="text-slate-400">Panier vide</p>'; document.getElementById('cartTotal').textContent = fmt(0); return; }
+      el.innerHTML = entries.map(i => `<div class="flex items-center justify-between"><span>${i.qty}x ${i.nom}</span><span class="font-bold">${fmt(i.prix * i.qty)}</span></div>`).join('');
+      const total = entries.reduce((s, i) => s + i.prix * i.qty, 0);
+      document.getElementById('cartTotal').textContent = fmt(total);
+    }
+
+    async function submitClientOrder() {
+      const entries = Object.values(cart);
+      if (!entries.length) return;
+      const total = entries.reduce((s, i) => s + i.prix * i.qty, 0);
+      const payload = { table_nom: currentClientTable, articles: entries, total, statut: 'recue' };
+      if (useCloud) { await sb.from('commandes').insert([payload]); await refreshAll(); }
+      else { orders.unshift({ id: 'o_' + Date.now(), ...payload }); saveLocal(); renderAll(); }
+      cart = {}; renderCart();
+      const fb = document.getElementById('orderFeedback');
+      fb.textContent = `Commande envoyée pour ${currentClientTable} !`;
+      fb.classList.remove('hidden');
+      setTimeout(() => fb.classList.add('hidden'), 4000);
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('table')) currentClientTable = params.get('table');
+
+    if (sb && typeof sb.channel === 'function') {
+      try {
+        sb.channel('qresto-orders').on('postgres_changes', { event: '*', schema: 'public', table: 'commandes' }, () => refreshAll()).subscribe();
+      } catch (_) {}
+    }
+
+    refreshAll();
+    if (params.get('table') || window.location.hash === '#client') switchTab('client');
+  </script>
+</body>
+</html>
