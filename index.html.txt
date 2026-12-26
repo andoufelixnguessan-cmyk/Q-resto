@@ -1,0 +1,55 @@
+-- 1. Table du Menu Digital
+CREATE TABLE IF NOT EXISTS menu (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  nom TEXT NOT NULL,
+  categorie TEXT NOT NULL,
+  prix INTEGER NOT NULL,
+  disponible BOOLEAN DEFAULT true,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 2. Table des Commandes
+CREATE TABLE IF NOT EXISTS commandes (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  table_nom TEXT NOT NULL,
+  articles JSONB NOT NULL,
+  total INTEGER NOT NULL,
+  statut TEXT DEFAULT 'recue' CHECK (statut IN ('recue', 'en_preparation', 'terminee')),
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 3. Table des Tables / QR Codes
+CREATE TABLE IF NOT EXISTS tables_qr (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  nom TEXT NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- Activer la sécurité (RLS) tout en autorisant l'accès public pour les tests et les commandes clients sans compte
+ALTER TABLE menu ENABLE ROW LEVEL SECURITY;
+ALTER TABLE commandes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tables_qr ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Accès public menu" ON menu FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Accès public commandes" ON commandes FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Accès public tables_qr" ON tables_qr FOR ALL USING (true) WITH CHECK (true);
+
+-- Ajouter quelques plats de départ pour tester
+INSERT INTO menu (nom, categorie, prix, disponible) VALUES
+  ('Attiéké Poisson Braisé', 'Plats', 3500, true),
+  ('Garba Spécial', 'Plats', 1500, true),
+  ('Alloco Poulet', 'Plats', 2500, true),
+  ('Salade Fraîcheur', 'Entrées', 2000, true),
+  ('Jus de Bissap', 'Boissons', 1000, true),
+  ('Eau Minérale', 'Boissons', 500, true),
+  ('Dèguè Frais', 'Desserts', 1500, true);
+
+-- Ajouter quelques tables de départ
+INSERT INTO tables_qr (nom) VALUES
+  ('Table 1'),
+  ('Table 2'),
+  ('Terrasse 1')
+ON CONFLICT (nom) DO NOTHING;
+
+-- Activer le temps réel pour que les commandes apparaissent instantanément
+ALTER PUBLICATION supabase_realtime ADD TABLE commandes;
